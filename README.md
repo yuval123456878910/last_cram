@@ -19,7 +19,7 @@ The sources are listed in the app's **Why it works** tab.
 `server.js` serves the app and forwards AI requests using the **`OPENROUTER_API_KEY`** environment variable, so visitors can use the app without their own key. The key never reaches the browser.
 
 - Only free models are allowed (`:free` and `openrouter/free`), so the key can't spend paid credits.
-- Each visitor (IP address) can make up to `RATE_LIMIT_PER_HOUR` AI requests per hour (default 30). Each study kit uses 2.
+- Each visitor (IP address) can make up to `RATE_LIMIT_PER_HOUR` AI requests per hour (default 60). Each study kit uses 2.
 - Visitors who add their own key call OpenRouter directly and skip the limit.
 
 ```

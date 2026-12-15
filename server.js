@@ -9,7 +9,7 @@ const path = require('path');
 const PORT = process.env.PORT || 8765;
 const KEY = (process.env.OPENROUTER_API_KEY || '').trim();
 const ROOT = __dirname;
-const LIMIT_PER_HOUR = parseInt(process.env.RATE_LIMIT_PER_HOUR || '30', 10);
+const LIMIT_PER_HOUR = parseInt(process.env.RATE_LIMIT_PER_HOUR || '60', 10);
 const MAX_BODY = 1.5 * 1024 * 1024;   // ~1.5 MB of request text
 
 const STATIC = new Set(['/index.html', '/app.js', '/games.js', '/style.css', '/README.md']);
@@ -56,19 +56,32 @@ async function chat(req, res) {
     model: body.model,
     messages: body.messages.map((m) => ({ role: m.role === 'system' ? 'system' : m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),
     temperature: typeof body.temperature === 'number' ? body.temperature : 0.4,
-    max_tokens: Math.min(parseInt(body.max_tokens, 10) || 4000, 8000),
+    max_tokens: Math.min(parseInt(body.max_tokens, 10) || 4000, 16000),
+    stream: !!body.stream,
+    reasoning: { effort: 'low', exclude: true },
   };
+  // Stop the upstream request if the visitor closes the page.
+  const ac = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) ac.abort(); });
   try {
     const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', 'X-Title': 'Last Cram' },
       body: JSON.stringify(payload),
+      signal: ac.signal,
     });
-    // OpenRouter rejecting the server key is a server problem, not the visitor's key.
-    const status = r.status === 401 ? 502 : r.status;
-    const text = await r.text();
-    send(res, status, r.status === 401 ? { error: { code: 'bad_shared_key', message: 'The shared API key on this site is not working. Add your own free OpenRouter key instead.' } } : text);
+    if (r.status === 401) {
+      // OpenRouter rejecting the server key is a server problem, not the visitor's key.
+      return send(res, 502, { error: { code: 'bad_shared_key', message: 'The shared API key on this site is not working. Add your own free OpenRouter key instead.' } });
+    }
+    if (!r.ok || !payload.stream) return send(res, r.status, await r.text());
+    // Pass the stream straight through, so the connection stays busy during long generations.
+    res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+    for await (const chunk of r.body) res.write(chunk);
+    res.end();
   } catch (e) {
+    if (ac.signal.aborted) return;
+    if (res.headersSent) return res.end();
     send(res, 502, { error: { message: 'Could not reach OpenRouter.' } });
   }
 }

@@ -235,25 +235,61 @@
   /* ---------------- OpenRouter call with fallback ---------------- */
   class FatalError extends Error {}
 
-  async function chatOnce(model, messages, maxTokens) {
+  // Streams the reply so long generations keep the connection alive. onProgress(charsSoFar) is called as text arrives.
+  async function chatOnce(model, messages, maxTokens, onProgress = () => {}) {
     const key = getKey();
     if (!key && !state.sharedKey) throw new FatalError('Connect your OpenRouter API key first (top of the Upload page).');
-    const body = JSON.stringify({ model, messages, temperature: 0.4, max_tokens: maxTokens });
+    const body = JSON.stringify({
+      model, messages, temperature: 0.4, max_tokens: maxTokens, stream: true,
+      reasoning: { effort: 'low', exclude: true },   // "thinking" models: think briefly, don't send the thoughts
+    });
     // Own key → straight to OpenRouter. No own key → the site's server, which adds OPENROUTER_API_KEY.
-    const r = key
-      ? await fetch(API + '/chat/completions', {
-        method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'X-Title': 'Last Cram' },
-        body,
-      })
-      : await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-    let j = {};
-    try { j = await r.json(); } catch { /* ignore */ }
-    if (r.status === 401) throw new FatalError('OpenRouter rejected the API key. Check it at the top of the Upload page.');
-    if (!key && ['shared_limit', 'no_shared_key', 'bad_shared_key'].includes(j.error?.code)) throw new FatalError(j.error.message);
-    if (!r.ok || j.error) throw new Error((j.error && j.error.message) || `HTTP ${r.status}`);
-    const text = j.choices?.[0]?.message?.content;
-    if (!text || !text.trim()) throw new Error('empty reply');
+    let r;
+    try {
+      r = key
+        ? await fetch(API + '/chat/completions', {
+          method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'X-Title': 'Last Cram' },
+          body,
+        })
+        : await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    } catch (e) {
+      throw new Error('network error (' + e.message + ')');
+    }
+    if (!r.ok) {
+      let j = {};
+      try { j = await r.json(); } catch { /* ignore */ }
+      if (r.status === 401) throw new FatalError('OpenRouter rejected the API key. Check it at the top of the Upload page.');
+      if (!key && ['shared_limit', 'no_shared_key', 'bad_shared_key'].includes(j.error?.code)) throw new FatalError(j.error.message);
+      throw new Error((j.error && j.error.message) || `HTTP ${r.status}`);
+    }
+
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', text = '', finish = null;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line.startsWith('data:')) continue;           // skips ": OPENROUTER PROCESSING" keep-alives
+          const data = line.slice(5).trim();
+          if (data === '[DONE]') continue;
+          let j; try { j = JSON.parse(data); } catch { continue; }
+          if (j.error) throw new Error(j.error.message || 'model error');
+          const c = j.choices?.[0];
+          if (c?.delta?.content) { text += c.delta.content; onProgress(text.length); }
+          if (c?.finish_reason) finish = c.finish_reason;
+        }
+      }
+    } catch (e) {
+      if (!text) throw new Error(e.message.startsWith('network') ? e.message : 'connection dropped (' + e.message + ')');
+    }
+    if (!text.trim()) throw new Error(finish === 'length' ? 'model spent its whole budget thinking' : 'empty reply');
     return text;
   }
 
@@ -389,22 +425,24 @@ ${src}
 
       // The fallback loop rebuilds messages per model so long documents fit each model's context.
       const run = async (label, builder, o) => {
-        let lastErr;
+        const errors = [];
         for (const model of candidateModels()) {
           try {
-            setStatus(`${label} with ${short(model)}…`, { busy: true });
-            const text = await chatOnce(model, mk(builder)(model), o.maxTokens);
+            const name = model === 'openrouter/free' ? 'a free model' : short(model);
+            setStatus(`${label} with ${name}…`, { busy: true });
+            const text = await chatOnce(model, mk(builder)(model), o.maxTokens,
+              (n) => setStatus(`${label} with ${name}… ${(n / 1000).toFixed(1)}k characters`, { busy: true }));
             return o.validate ? o.validate(text) : text;
           } catch (e) {
             if (e instanceof FatalError) throw e;
-            lastErr = e; console.warn(model, e);
+            errors.push(`${short(model)}: ${e.message}`); console.warn(model, e);
           }
         }
-        throw new Error('All free models failed or are busy. Try again in a minute. (' + (lastErr?.message || '') + ')');
+        throw new Error('All free models failed or are busy. Try again in a minute. Details: ' + errors.join(' · '));
       };
 
-      const explain = await run('Writing the explanation', explainMessages, { maxTokens: 4000 });
-      const data = await run('Making the worksheet & games', kitMessages, { maxTokens: 7000, validate: validateKit });
+      const explain = await run('Writing the explanation', explainMessages, { maxTokens: 8000 });
+      const data = await run('Making the worksheet & games', kitMessages, { maxTokens: 16000, validate: validateKit });
 
       const kit = {
         id: Date.now().toString(36),
@@ -582,7 +620,7 @@ ${src}
       const { result } = await callAI([
         { role: 'system', content: `You are an encouraging tutor for a ${o.level} student. Reply in ${o.language === 'the same language as the source material' ? 'the language of the question' : o.language}, in short Markdown (max 120 words).` },
         { role: 'user', content: `Question: ${question}\nModel answer: ${modelAnswer}\nStudent's answer: ${studentAnswer}\n\nGive: a score out of 10 on the first line ("**Score: X/10**"), then ✅ what is correct, ❌ what is missing or wrong, and 💡 one tip to remember it.` },
-      ], { maxTokens: 600 });
+      ], { maxTokens: 3000 });
       return result;
     },
   };

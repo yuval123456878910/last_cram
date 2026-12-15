@@ -46,9 +46,24 @@
     if (k) (sessionOnly() ? sessionStorage : localStorage).setItem(LS_KEY, k);
     renderKey();
   }
-  function renderKey() {
+  async function loadConfig() {
+    try {
+      const r = await fetch('/api/config');
+      if (r.ok) {
+        const c = await r.json();
+        state.sharedKey = !!c.sharedKey;
+        $('#keySharedHint').textContent = `Shared use is limited to ${c.limitPerHour} AI requests per hour per person (each study kit uses 2). For unlimited use, add your own free key.`;
+      }
+    } catch { /* static hosting: no server */ }
+    renderKey();
+  }
+  const canUseAI = () => !!getKey() || state.sharedKey;
+
+  function renderKey(showOwnForm = false) {
     const k = getKey();
-    $('#keyMissing').hidden = !!k;
+    const shared = !k && state.sharedKey && !showOwnForm;
+    $('#keyShared').hidden = !shared;
+    $('#keyMissing').hidden = !!k || shared;
     $('#keyPresent').hidden = !k;
     $('#keyMask').textContent = k ? k.slice(0, 9) + '…' + k.slice(-4) : '';
     $('#keyMsg').textContent = '';
@@ -62,6 +77,7 @@
     $('#keyInline').value = '';
     setKey(k); toast('API key saved');
   });
+  $('#keyOwn').addEventListener('click', () => { renderKey(true); $('#keyInline').focus(); });
   $('#keyInline').addEventListener('keydown', (e) => e.key === 'Enter' && $('#keyInlineSave').click());
   $('#keyChange').addEventListener('click', () => { $('#keyMissing').hidden = false; $('#keyPresent').hidden = true; $('#keyInline').focus(); });
   $('#keyRemove').addEventListener('click', () => { if (confirm('Remove the saved API key from this browser?')) { setKey(''); toast('Key removed'); } });
@@ -221,19 +237,20 @@
 
   async function chatOnce(model, messages, maxTokens) {
     const key = getKey();
-    if (!key) throw new FatalError('Add your free OpenRouter API key in ⚙ Settings first.');
-    const r = await fetch(API + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': 'Bearer ' + key,
-        'Content-Type': 'application/json',
-        'X-Title': 'Last Cram',
-      },
-      body: JSON.stringify({ model, messages, temperature: 0.4, max_tokens: maxTokens }),
-    });
+    if (!key && !state.sharedKey) throw new FatalError('Connect your OpenRouter API key first (top of the Upload page).');
+    const body = JSON.stringify({ model, messages, temperature: 0.4, max_tokens: maxTokens });
+    // Own key → straight to OpenRouter. No own key → the site's server, which adds OPENROUTER_API_KEY.
+    const r = key
+      ? await fetch(API + '/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json', 'X-Title': 'Last Cram' },
+        body,
+      })
+      : await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     let j = {};
     try { j = await r.json(); } catch { /* ignore */ }
-    if (r.status === 401) throw new FatalError('OpenRouter rejected the API key. Check it in ⚙ Settings.');
+    if (r.status === 401) throw new FatalError('OpenRouter rejected the API key. Check it at the top of the Upload page.');
+    if (!key && ['shared_limit', 'no_shared_key', 'bad_shared_key'].includes(j.error?.code)) throw new FatalError(j.error.message);
     if (!r.ok || j.error) throw new Error((j.error && j.error.message) || `HTTP ${r.status}`);
     const text = j.choices?.[0]?.message?.content;
     if (!text || !text.trim()) throw new Error('empty reply');
@@ -357,7 +374,7 @@ ${src}
     const btn = $('#generateBtn');
     const hasInput = state.docs.length || $('#pasteBox').value.trim();
     if (!hasInput) return setStatus('Add a document or paste some text first.', { err: true });
-    if (!getKey()) {
+    if (!canUseAI()) {
       setStatus('Connect your OpenRouter API key first (top of this page).', { err: true });
       $('#keyCard').scrollIntoView({ behavior: 'smooth' }); return;
     }
@@ -574,5 +591,6 @@ ${src}
   renderSaved();
   loadModels();
   renderKey();
+  loadConfig();
   finishOAuth();
 })();

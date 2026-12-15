@@ -34,6 +34,13 @@
 
       <div class="card keycard" id="keyCard">
         <h2>🔑 OpenRouter API key</h2>
+        <div id="keyShared" hidden>
+          <div class="keyrow">
+            <span>✅ Ready to go. This site provides a shared key, so no setup is needed.</span>
+            <button id="keyOwn" class="ghost">Use my own key instead</button>
+          </div>
+          <small class="hint" id="keySharedHint"></small>
+        </div>
         <div id="keyMissing">
           <p class="hint" style="margin-top:0">The AI runs on OpenRouter's free models. Connect in one click, or paste a key you already have.</p>
           <div class="keyrow">

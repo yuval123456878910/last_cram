@@ -1,0 +1,13 @@
+{
+  "name": "last-cram",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI study kits and memory games using free OpenRouter models",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

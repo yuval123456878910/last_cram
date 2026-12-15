@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Last Cram – AI study sheets & memory games</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- Document readers + markdown (loaded from CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">🔥 <span>Last Cram</span></div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="setup">1 · Upload</button>
+      <button class="tab" data-tab="explain" disabled>2 · Explanation</button>
+      <button class="tab" data-tab="worksheet" disabled>3 · Worksheet</button>
+      <button class="tab" data-tab="games" disabled>4 · Games</button>
+      <button class="tab" data-tab="science">Why it works</button>
+    </nav>
+    <button id="settingsBtn" class="ghost" title="Settings">⚙ Settings</button>
+  </header>
+
+  <main>
+    <!-- ============ SETUP ============ -->
+    <section id="tab-setup" class="panel active">
+      <div class="hero">
+        <h1>Exam tomorrow? Turn your notes into a study kit.</h1>
+        <p>Drop in your documents. A free AI model writes a clear explanation, a worksheet with an answer key, and memory games built on study methods that research supports for teens and young adults.</p>
+      </div>
+
+      <div class="card keycard" id="keyCard">
+        <h2>🔑 OpenRouter API key</h2>
+        <div id="keyMissing">
+          <p class="hint" style="margin-top:0">The AI runs on OpenRouter's free models. Connect in one click, or paste a key you already have.</p>
+          <div class="keyrow">
+            <button id="oauthBtn" class="primary">Sign in with OpenRouter</button>
+            <span class="hint" style="display:inline">or</span>
+            <input id="keyInline" type="password" placeholder="Paste key: sk-or-v1-…" autocomplete="off" />
+            <button id="keyInlineSave" class="ghost">Save key</button>
+          </div>
+          <small class="hint">No key yet? <a href="https://openrouter.ai/keys" target="_blank">Create one for free</a>. Your key stays in this browser and is sent only to openrouter.ai.</small>
+        </div>
+        <div id="keyPresent" hidden>
+          <div class="keyrow">
+            <span>🔐 Key saved · <code id="keyMask"></code></span>
+            <button id="keyTest" class="ghost">Test key</button>
+            <button id="keyChange" class="ghost">Change</button>
+            <button id="keyRemove" class="ghost">Remove</button>
+          </div>
+          <div id="keyMsg" class="hint"></div>
+        </div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2>Your material</h2>
+          <label id="dropzone" class="dropzone">
+            <input id="fileInput" type="file" multiple accept=".pdf,.docx,.txt,.md,.csv,.html,.htm" hidden />
+            <strong>Drop files here</strong> or click to choose<br />
+            <small>PDF, Word (.docx), TXT, Markdown</small>
+          </label>
+          <ul id="fileList" class="filelist"></ul>
+          <label class="lbl" for="pasteBox">…or paste text</label>
+          <textarea id="pasteBox" rows="6" placeholder="Paste class notes, a chapter, a summary…"></textarea>
+        </div>
+
+        <div class="card">
+          <h2>Options</h2>
+          <label class="lbl" for="subject">Subject / topic (optional)</label>
+          <input id="subject" type="text" placeholder="e.g. Biology – cell division" />
+
+          <label class="lbl" for="level">Level</label>
+          <select id="level">
+            <option value="middle school (age 13-14)">Middle school (13–14)</option>
+            <option value="high school (age 15-18)" selected>High school (15–18)</option>
+            <option value="first-year university (age 18-20)">University (18–20)</option>
+          </select>
+
+          <label class="lbl" for="language">Output language</label>
+          <select id="language">
+            <option value="the same language as the source material">Same as the document</option>
+            <option value="English">English</option>
+            <option value="Hebrew">Hebrew (עברית)</option>
+            <option value="Arabic">Arabic</option>
+            <option value="Russian">Russian</option>
+            <option value="Spanish">Spanish</option>
+            <option value="French">French</option>
+          </select>
+
+          <label class="lbl" for="modelSelect">Free model</label>
+          <select id="modelSelect"><option>Loading free models…</option></select>
+          <small class="hint">If a free model is busy, the app automatically tries the next one.</small>
+
+          <button id="generateBtn" class="primary big">Build my study kit</button>
+          <div id="status" class="status" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="card" id="savedCard" hidden>
+        <h2>Saved study kits</h2>
+        <ul id="savedList" class="savedlist"></ul>
+      </div>
+    </section>
+
+    <!-- ============ EXPLANATION ============ -->
+    <section id="tab-explain" class="panel">
+      <div class="toolbar">
+        <h1 id="kitTitle">Explanation</h1>
+        <button class="ghost" onclick="window.print()">🖨 Print</button>
+      </div>
+      <article id="explainBody" class="card prose" dir="auto"></article>
+    </section>
+
+    <!-- ============ WORKSHEET ============ -->
+    <section id="tab-worksheet" class="panel">
+      <div class="toolbar">
+        <h1>Worksheet</h1>
+        <div>
+          <button id="checkWsBtn" class="primary">Check answers</button>
+          <button id="resetWsBtn" class="ghost">Reset</button>
+          <button class="ghost" onclick="window.print()">🖨 Print</button>
+        </div>
+      </div>
+      <p class="hint">Answer from memory first, without looking at your notes. Recalling is what builds memory; rereading does very little.</p>
+      <div id="worksheetBody" dir="auto"></div>
+      <div id="wsScore" class="score-banner" hidden></div>
+    </section>
+
+    <!-- ============ GAMES ============ -->
+    <section id="tab-games" class="panel">
+      <div class="toolbar">
+        <h1>Memory games</h1>
+        <div id="xpBox" class="xp">⭐ <span id="xp">0</span> XP</div>
+      </div>
+
+      <div id="gameMenu" class="game-menu">
+        <button class="game-tile" data-game="flash">
+          <span class="gi">🃏</span><b>Recall Cards</b>
+          <small>Spaced retrieval. Cards you miss come back sooner; cards you know come back later.</small>
+        </button>
+        <button class="game-tile" data-game="speed">
+          <span class="gi">⚡</span><b>Speed Quiz</b>
+          <small>Adaptive timer: it speeds up as you get better and slows down when you miss.</small>
+        </button>
+        <button class="game-tile" data-game="match">
+          <span class="gi">🧩</span><b>Memory Match</b>
+          <small>Pair terms with meanings. Each level adds cards and gives you less time to peek.</small>
+        </button>
+        <button class="game-tile" data-game="tf">
+          <span class="gi">🔥</span><b>True/False Blitz</b>
+          <small>60 seconds, mixed topics. Build a streak, then review every miss.</small>
+        </button>
+        <button class="game-tile" data-game="teach">
+          <span class="gi">🗣</span><b>Teach It Back</b>
+          <small>Explain a concept in your own words and get AI feedback on what's missing.</small>
+        </button>
+        <button class="game-tile" data-game="weak">
+          <span class="gi">🎯</span><b>Weak-Spot Drill</b>
+          <small>Only the items you got wrong in any game, until you get each one right.</small>
+        </button>
+      </div>
+
+      <div id="gameArea" class="card game-area" hidden dir="auto"></div>
+
+      <div class="card plan">
+        <h2>⏱ Last-minute plan</h2>
+        <ol>
+          <li><b>10 min:</b> skim the Explanation once. Don't reread it again.</li>
+          <li><b>20 min:</b> do the Worksheet from memory, then check it.</li>
+          <li><b>20–30 min:</b> games, mixed up. Finish with the Weak-Spot Drill.</li>
+          <li><b>Break, then repeat a short round</b> a few hours later. Retrieval spread out over time sticks better than one long session.</li>
+          <li><b>Sleep.</b> Studies with 15–18 year-olds show sleep loss hurts what you just learned. Don't pull an all-nighter.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ============ SCIENCE ============ -->
+    <section id="tab-science" class="panel">
+      <h1>Why these games work</h1>
+      <div class="card prose">
+        <p>The games are built on study methods with good evidence for students aged 13–20. Points and XP are there only to keep you going; research finds they raise motivation, while the remembering itself is what improves recall.</p>
+        <table class="sci">
+          <thead><tr><th>Method</th><th>What the research says</th><th>Where it's used</th></tr></thead>
+          <tbody>
+            <tr><td><b>Retrieval practice</b> (testing yourself)</td><td>Rated one of the two most useful techniques across ages in a major review (Dunlosky et al., 2013). Spacing plus retrieval improved 8th-graders' history knowledge over 9 months.</td><td>Every game, Worksheet</td></tr>
+            <tr><td><b>Spaced practice</b></td><td>Spreading study out beats cramming for long-term memory, even though cramming feels easier (Carnegie Mellon; U. Iowa).</td><td>Recall Cards (expanding gaps), plan</td></tr>
+            <tr><td><b>Low stakes + feedback</b></td><td>In a survey of over 1,400 middle and high school students, 72% said regular retrieval practice made them less nervous for exams (Agarwal et al., 2014).</td><td>Instant explanations, no "game over"</td></tr>
+            <tr><td><b>Adaptive challenge & speed</b></td><td>The INHANCE trial (2025) used exercises that get harder as you improve and demand more speed and attention.</td><td>Speed Quiz timer, Match levels</td></tr>
+            <tr><td><b>Working memory</b></td><td>Holding card positions in mind while you match them.</td><td>Memory Match</td></tr>
+            <tr><td><b>Self-explanation / elaboration</b></td><td>Explaining ideas in your own words is rated moderately useful (Dunlosky et al., 2013).</td><td>Teach It Back</td></tr>
+            <tr><td><b>Interleaving</b></td><td>Mixing topics is promising, but the evidence is less settled.</td><td>Mixed order in Speed Quiz and Blitz</td></tr>
+            <tr><td><b>Sleep</b></td><td>Sleep restriction hurt long-term retention in 15–18 year-olds (J. Adolescent Health, 2019).</td><td>Plan step 5</td></tr>
+          </tbody>
+        </table>
+        <h3>Sources</h3>
+        <ul class="sources">
+          <li><a target="_blank" href="https://www.psychologicalscience.org/journals/pspi/1529100612453266/">Dunlosky et al. (2013), Improving Students' Learning With Effective Learning Techniques</a></li>
+          <li><a target="_blank" href="https://www.nature.com/articles/s44159-022-00089-1">Nature Reviews Psychology: spacing & retrieval in education</a></li>
+          <li><a target="_blank" href="https://learninglab.psych.purdue.edu/downloads/2025/2025_Karpicke_Retrieval_Based_Learning_Review.pdf">Karpicke (2025), Retrieval-Based Learning review</a></li>
+          <li><a target="_blank" href="https://profiles.wustl.edu/en/publications/classroom-based-programs-of-retrieval-practice-reduce-middle-scho/">Agarwal et al. (2014), Retrieval practice and test anxiety in middle & high school</a></li>
+          <li><a target="_blank" href="https://www.cmu.edu/teaching/resources/instructionalstrategies/activelearningstrategies/spacedopractice/">Carnegie Mellon: spaced practice</a></li>
+          <li><a target="_blank" href="https://learning.uiowa.edu/sites/learning.uiowa.edu/files/2026-03/Spaced-Practice-vs-Massed-Practice.pdf">University of Iowa: spaced vs massed practice</a></li>
+          <li><a target="_blank" href="https://research-portal.uu.nl/ws/portalfiles/portal/277804433/1-s2.0-S0747563225003097-main.pdf">Gamification and retrieval practice (motivation vs recall)</a></li>
+          <li><a target="_blank" href="https://pubmed.ncbi.nlm.nih.gov/31303555/">Sleep restriction impairs retention in adolescents (2019)</a></li>
+          <li><a target="_blank" href="https://www.alzinfo.org/articles/prevention/how-brain-training-games-may-boost-brainpower/">Alzinfo: INHANCE brain-training study (adaptive speed & attention)</a></li>
+          <li><a target="_blank" href="https://www.edutopia.org/article/teaching-high-school-students-study/">Edutopia: teaching high school students how to study</a></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ SETTINGS DIALOG ============ -->
+  <dialog id="settingsDlg">
+    <form method="dialog">
+      <h2>Settings</h2>
+      <label class="lbl" for="apiKey">OpenRouter API key</label>
+      <input id="apiKey" type="password" placeholder="sk-or-…" autocomplete="off" />
+      <small class="hint">Free key: <a href="https://openrouter.ai/keys" target="_blank">openrouter.ai/keys</a>. It's stored only in this browser (localStorage) and sent only to openrouter.ai.</small>
+      <label class="lbl"><input id="keySession" type="checkbox"> Forget the key when I close the browser (good for shared computers)</label>
+      <div class="row">
+        <button value="cancel" class="ghost">Close</button>
+        <button id="saveKeyBtn" value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+  <script src="games.js"></script>
+</body>
+</html>
